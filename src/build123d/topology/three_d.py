@@ -67,6 +67,7 @@ from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepFeat import BRepFeat_MakeDPrism
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeChamfer, BRepFilletAPI_MakeFillet
+from OCP.BRep import BRep_Tool
 from OCP.BRepGProp import BRepGProp_Face
 from OCP.BRepOffset import BRepOffset_MakeOffset, BRepOffset_Skin
 from OCP.BRepOffsetAPI import (
@@ -151,6 +152,29 @@ from .zero_d import Vertex
 
 if TYPE_CHECKING:  # pragma: no cover
     from .composite import Compound, Part  # pylint: disable=R0801
+
+
+def _check_sweep_profile(profile: Wire) -> None:
+    """Refuse a sweep profile that has a degenerate edge
+
+    A degenerate edge is a side of a surface collapsed to a point, at the pole
+    of a sphere face or the apex of a cone face. The kernel's pipe builder
+    cannot sweep a wire that holds one: depending on the face and the kind of
+    sweep it raises an error that says nothing useful, never returns, or
+    crashes the interpreter.
+
+    Raises:
+        ValueError: profile has a degenerate edge
+    """
+    explorer = TopExp_Explorer(profile.wrapped, ta.TopAbs_EDGE)
+    while explorer.More():
+        if BRep_Tool.Degenerated_s(TopoDS.Edge(explorer.Current())):
+            raise ValueError(
+                "A sweep profile can't have a degenerate edge, as the boundary "
+                "of a sphere or cone face has at its pole or apex. Sweep a "
+                "planar profile."
+            )
+        explorer.Next()
 
 
 class Mixin3D(Shape[TOPODS]):
@@ -1086,6 +1110,8 @@ class Solid(Mixin3D[TopoDS_Solid]):
             inner_wires = section.inner_wires()
         else:
             outer_wire = section
+        for wire in [outer_wire] + (inner_wires or []):
+            _check_sweep_profile(wire)
 
         # make straight spine
         straight_spine_e = Edge.make_line(center, center.add(normal))
@@ -1624,6 +1650,10 @@ class Solid(Mixin3D[TopoDS_Solid]):
             transition (Transition, optional): handling of profile orientation at C1 path
                 discontinuities. Defaults to Transition.TRANSFORMED.
 
+        Raises:
+            ValueError: the section has a degenerate edge, as the boundary of a
+                sphere or cone face has
+
         Returns:
             Solid: the swept cross section
         """
@@ -1636,6 +1666,7 @@ class Solid(Mixin3D[TopoDS_Solid]):
 
         shapes: list[Mixin3D[TopoDS_Shape]] = []
         for wire in [outer_wire] + inner_wires:
+            _check_sweep_profile(wire)
             builder = BRepOffsetAPI_MakePipeShell(Wire(path).wrapped)
 
             rotate = False
@@ -1717,12 +1748,11 @@ class Solid(Mixin3D[TopoDS_Solid]):
             builder.SetMode(is_frenet)
 
         for profile in profiles:
-            path_as_wire = (
-                profile.wrapped
-                if isinstance(profile, Wire)
-                else profile.outer_wire().wrapped
+            profile_wire = (
+                profile if isinstance(profile, Wire) else profile.outer_wire()
             )
-            builder.Add(path_as_wire, translate, rotate)
+            _check_sweep_profile(profile_wire)
+            builder.Add(profile_wire.wrapped, translate, rotate)
 
         builder.Build()
 
