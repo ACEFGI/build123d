@@ -1282,6 +1282,23 @@ class TestSweep(unittest.TestCase):
         with self.assertRaises(ValueError):
             sweep(sections=Edge.make_line((0, 0), (0, 1)), path=ShapeList([e1, e2]))
 
+    def test_3d_section(self):
+        """A solid is not a cross section; its faces used to be swept one by one"""
+        path = CenterArc((0, 0, 0), 30, 0, 90)
+        with BuildPart() as box:
+            Box(4, 4, 4)
+        for solid in [Box(4, 4, 4), box.part, Compound([Solid.make_box(1, 1, 1)])]:
+            with self.subTest(section=type(solid).__name__):
+                with self.assertRaisesRegex(ValueError, "must be 1D or 2D"):
+                    sweep(solid, path)
+        with self.assertRaisesRegex(ValueError, "must be 1D or 2D"):
+            with BuildPart():
+                sweep(Cylinder(2, 4), path)
+
+        # a face of a solid is still a section
+        top = Box(4, 4, 4).faces().sort_by(Axis.Z)[-1]
+        self.assertAlmostEqual(sweep(top, Line((0, 0, 2), (0, 0, 12))).volume, 160, 5)
+
 
 class TestProjectToPlane(unittest.TestCase):
     """project_to_plane: the plane form of the deprecated project"""
