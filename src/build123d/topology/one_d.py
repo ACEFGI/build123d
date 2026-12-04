@@ -634,7 +634,8 @@ class Mixin1D(Shape[TOPODS]):
         geom = self.geom_adaptor()
         if isinstance(geom, BRepAdaptor_CompCurve):
             # Wire: delegate to the first edge (CompCurve reports OtherCurve)
-            return self.edges().first.radius
+            # pylint cannot see through ShapeList's generic first; it is an Edge
+            return self.edges().first.radius  # pylint: disable=no-member
         if geom.GetType() != GeomAbs_Circle:
             raise ValueError("Shape could not be reduced to a circle")
         return geom.Circle().Radius()
